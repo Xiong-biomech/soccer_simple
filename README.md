@@ -2,36 +2,36 @@
 
 Joint-representation toolkit for soccer tactical analysis using tracking JSON files.
 
-This project provides MATLAB scripts to:
+The project is now organized around an R-first workflow for consistency. MATLAB scripts are still present for legacy reference, but all core steps now have R implementations.
 
-- parse attack tracking data (`attack_*.json`)
-- visualize player and ball movement (snapshot PNG + animated GIF)
-- compute team shape centers of mass (COM) by tactical lines (back/mid/front)
-- compute shape angles over time for attacking and defending teams
-- export tidy and modeling-ready tables
+## Repository Structure
 
-## What Is In This Repo
-
-- `Data/`: match folders containing many `attack_*.json` files
-- `Scripts/`: analysis and visualization scripts
-- `Scripts/R/`: R-related files (if used in your pipeline)
+- `Data/`: match folders containing many `attack_*.json` files and `position.xlsx`
+- `Scripts/`: legacy MATLAB scripts and project resources
+- `Scripts/R/`: R scripts for extraction, visualization, and modeling
 - `LICENSE`
 
-Key MATLAB scripts:
+## R Scripts (Primary Workflow)
 
-- `Scripts/test_soccer_joint_batch.m`
-	- Batch visualization for all `attack_*.json` files in one folder
-	- Exports per-attack tidy CSVs + snapshot + GIF
-- `Scripts/Soccer_joint_batch.m`
-	- Batch COM and angle extraction for all attacks in one folder
-	- Requires a `position.xlsx` mapping file
-	- Exports per-attack COM CSV + one global combined CSV + frame check PNGs
-- `Scripts/test_soccer_joint_modeling.m`
-	- Prototype modeling features from tidy CSVs (residuals, graph edges, CRP)
+- `Scripts/R/soccer_json_utils.R`
+	- Shared helpers for JSON parsing, COM, and angle calculations
+- `Scripts/R/soccer_visual_batch.R`
+	- Batch visualization for all `attack_*.json` files in one match folder
+	- Exports per-attack tidy CSVs, snapshot PNGs, and animated GIFs
+- `Scripts/R/soccer_joint_batch.R`
+	- Batch COM and line-angle extraction for all attacks
+	- Requires `position.xlsx` in the chosen match folder
+	- Exports per-attack COM CSVs, one combined CSV, and COM sanity-check PNGs
+- `Scripts/R/soccer_team_body_modeling.R`
+	- Prototype attack-level team-body metrics (residuals, edge model, CRP)
+	- Consumes tidy CSVs produced by `soccer_visual_batch.R`
+- `Scripts/R/run_soccer_pipeline.R`
+	- One-command runner for all three R stages
+	- Installs missing required packages automatically
 
 ## Data Expectations
 
-Each attack file is expected to contain:
+Each attack file (`attack_*.json`) contains:
 
 - `meta` (for example `attack_id`, `team`, `success_shot`, `success_goal`)
 - `frames[]`
@@ -39,58 +39,95 @@ Each attack file is expected to contain:
 	- `ball.x_att`, `ball.y_att`
 	- `players[]` with `player_id`, `team_side`, `is_detected`, `x_att`, `y_att`
 
-For COM scripts, add a `position.xlsx` file in the working folder with columns:
+For COM extraction, each match folder also needs `position.xlsx` with:
 
 - `player_id`
 - `player_position`
 
-## Requirements
+## Requirements (R)
 
-- MATLAB (recommended R2021a+)
-- Signal Processing Toolbox (only needed for `test_soccer_joint_modeling.m` because of `sgolayfilt`)
+Install R (4.2+ recommended), then install packages:
+
+```r
+install.packages(c(
+	"dplyr", "purrr", "readr", "readxl", "ggplot2", "tidyr", "tibble", "jsonlite"
+))
+```
+
+Optional package for GIF export:
+
+```r
+install.packages("magick")
+```
 
 ## Quick Start
 
-1. Choose one match folder under `Data/` (for example `Data/1886347windows/`).
-2. Open one script in `Scripts/` and set its `path` variable to that folder.
-3. Run the script in MATLAB.
+1. Open the project in RStudio or run from the project root.
+2. Set `data_dir` / `out_dir` values inside each script as needed (defaults point to `Data/2017461windows`).
+3. Run scripts in this order, or use the one-command runner.
 
-Example workflow:
+### One-Command Runner (Recommended)
 
-### 1) Generate Visualizations + Tidy Tables
-
-Run:
-
-```matlab
-cd('.../soccer_simple/Scripts')
-test_soccer_joint_batch
+```r
+source("Scripts/R/run_soccer_pipeline.R")
 ```
 
-What it does per attack file:
+By default, scripts use `Data/2017461windows`. You can override settings with environment variables before running:
+
+```r
+Sys.setenv(SOCCER_DATA_DIR = "Data/1886347windows")
+Sys.setenv(SOCCER_SNAP_FRAME_MODE = "middle")
+Sys.setenv(SOCCER_USE_DETECTED_ONLY = "true")
+source("Scripts/R/run_soccer_pipeline.R")
+```
+
+Useful environment variables:
+
+- `SOCCER_DATA_DIR`: match folder containing `attack_*.json` and `position.xlsx`
+- `SOCCER_OUT_DIR`: optional custom output folder (default is `<data_dir>/out`)
+- `SOCCER_SNAP_FRAME_MODE`: `middle`, `first`, or `last`
+- `SOCCER_USE_DETECTED_ONLY`: `true` or `false` for COM extraction
+- `SOCCER_FPS`: GIF frame rate for visualization export
+- `SOCCER_MODEL_ATTACK_STEM`: attack stem for modeling (for example `attack_1`)
+- `SOCCER_ATTACK_SIDE`: attacking side label for modeling stage
+- `SOCCER_INSTALL_MAGICK`: `true` to auto-install optional `magick`
+
+### 1) Visualizations + Tidy Tables
+
+```r
+source("Scripts/R/soccer_visual_batch.R")
+```
+
+Per attack, this writes:
 
 - `<attack_name>_players_tidy.csv`
 - `<attack_name>_ball_tidy.csv`
 - `<attack_name>_snapshot.png`
-- `<attack_name>_positions.gif`
+- `<attack_name>_positions.gif` (if `magick` is installed)
 
-All outputs are written to `out/` inside your selected data folder.
+### 2) Team COM + Shape Angles
 
-### 2) Compute Team COM + Shape Angles
-
-Before running, ensure `position.xlsx` is present in the selected data folder.
-
-Run:
-
-```matlab
-cd('.../soccer_simple/Scripts')
-Soccer_joint_batch
+```r
+source("Scripts/R/soccer_joint_batch.R")
 ```
 
-What it exports:
+Outputs:
 
 - one CSV per attack: `<attack_id>_teamCOM_angle.csv`
 - one combined CSV: `all_attacks_teamCOM_angle.csv`
 - one frame-check PNG per attack: `<attack_id>_frame_<frame>_COMcheck.png`
+
+### 3) Team-Body Modeling Features
+
+```r
+source("Scripts/R/soccer_team_body_modeling.R")
+```
+
+Outputs:
+
+- `attack_team_body_features.rds`
+- `attack_team_body_features.csv`
+- diagnostic figures for residuals, edge length, and CRP
 
 ## Output Schema (COM Table)
 
@@ -106,37 +143,39 @@ Main columns include:
 Angles are computed at the middle line COM:
 
 $$
-θ = \cos^{-1}\left(\frac{(\vec{m}-\vec{b})\cdot(\vec{f}-\vec{m})}{\|\vec{m}-\vec{b}\|\,\|\vec{f}-\vec{m}\|}\right)
+	heta = \cos^{-1}\left(\frac{(\vec{m}-\vec{b})\cdot(\vec{f}-\vec{m})}{\|\vec{m}-\vec{b}\|\,\|\vec{f}-\vec{m}\|}\right)
 $$
 
 where $\vec{b}, \vec{m}, \vec{f}$ are back/mid/front COM points.
 
-## Notes On Position Groups
+## Position Groups Used
 
-`Soccer_joint_batch.m` maps positions to 3 tactical lines.
+Default tactical line mapping in `soccer_json_utils.R`:
 
 - Back: `LB`, `LCB`, `CB`, `RCB`, `RB`, `LWB`, `RWB`
 - Mid: `DM`, `LDM`, `RDM`, `CM`, `LCM`, `RCM`, `LM`, `RM`, `AM`, `LAM`, `RAM`
 - Front: `CF`, `ST`, `LW`, `RW`, `LF`, `RF`
 
-Adjust these groups in the script if your annotation scheme is different.
+Edit the vectors in `position_groups_default()` if your position labels differ.
 
 ## Troubleshooting
 
-- Error: missing `position.xlsx`
-	- Add `position.xlsx` to the chosen data folder and ensure required columns exist.
-- Error: no `attack_*.json` found
-	- Verify the `path` variable points to the folder that contains JSON files.
+- Missing `position.xlsx`
+	- Add `position.xlsx` to the selected match folder and ensure required columns exist.
+- No `attack_*.json` found
+	- Verify `data_dir` points to the folder containing attack JSON files.
 - Unexpected team labels
-	- Scripts assume `home team` and `away team` in `meta.team` / `team_side`.
-- Path issues on another machine
-	- Replace hardcoded absolute paths in scripts with your local path.
+	- Scripts expect `home team` and `away team` in `meta.team` / `team_side`.
+- GIFs are not created
+	- Install `magick`; without it, GIF export is skipped with a warning.
 
-## Reproducibility Tips
+## Legacy MATLAB Scripts
 
-- Keep one output folder per match folder (`out/` is default).
-- Avoid mixing outputs from different source folders.
-- Save script settings (path, frame mode, detected-only flag) when running batches.
+The original MATLAB scripts remain in `Scripts/` for backward compatibility:
+
+- `Scripts/test_soccer_joint_batch.m`
+- `Scripts/Soccer_joint_batch.m`
+- `Scripts/test_soccer_joint_modeling.m`
 
 ## License
 
